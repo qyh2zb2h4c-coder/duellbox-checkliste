@@ -35,14 +35,32 @@ jobs:
         run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
       - name: APK bereitstellen
         run: cp android/app/build/outputs/apk/release/app-release.apk Duellbox.apk
-      - uses: actions/upload-artifact@v4
-        with:
-          name: android
-          path: Duellbox.apk
-          if-no-files-found: error
+      - name: Release mit APK veröffentlichen
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./app.json').expo.version")
+          TAG="v${VERSION}-build${GITHUB_RUN_NUMBER}"
+          cat > notes.md <<NOTES
+          **Duellbox Checkliste ${VERSION}** (Build ${GITHUB_RUN_NUMBER})
+
+          **Android:** \`Duellbox.apk\` auf dem Handy herunterladen und öffnen. Beim ersten Mal „Installation aus unbekannten Quellen“ erlauben.
+
+          **iPhone:** \`Duellbox.ipa\` herunterladen und in SideStore über „+“ installieren (die IPA ist unsigniert, SideStore signiert sie). Die IPA erscheint hier, sobald der Mac-Build fertig ist.
+
+          Commit: \`${GITHUB_SHA}\`
+          NOTES
+          gh release create "$TAG" Duellbox.apk \
+            --title "Duellbox Checkliste ${VERSION} (Build ${GITHUB_RUN_NUMBER})" \
+            --notes-file notes.md \
+            --target "$GITHUB_SHA" \
+            --latest
+          echo "### [Release öffnen](https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG})" >> "$GITHUB_STEP_SUMMARY"
 
   ios:
     runs-on: macos-26
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: maxim-lobanov/setup-xcode@v1
@@ -80,39 +98,13 @@ jobs:
           zip -qry Duellbox.ipa Payload
           unzip -t Duellbox.ipa > /dev/null
           ls -lh Duellbox.ipa
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ios
-          path: Duellbox.ipa
-          if-no-files-found: error
-
-  release:
-    needs: [android, ios]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          merge-multiple: true
-      - name: GitHub-Release veröffentlichen
+      - name: IPA an die Release anhängen
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           VERSION=$(node -p "require('./app.json').expo.version")
           TAG="v${VERSION}-build${GITHUB_RUN_NUMBER}"
-          cat > notes.md <<NOTES
-          **Duellbox Checkliste ${VERSION}** (Build ${GITHUB_RUN_NUMBER})
+          for i in $(seq 1 60); do gh release view "$TAG" >/dev/null 2>&1 && break; echo "warte auf Release …"; sleep 30; done
+          gh release upload "$TAG" Duellbox.ipa --clobber
 
-          **Android:** \`Duellbox.apk\` auf dem Handy herunterladen und öffnen. Beim ersten Mal „Installation aus unbekannten Quellen“ erlauben.
-
-          **iPhone:** \`Duellbox.ipa\` herunterladen und in SideStore über „+“ installieren (die IPA ist unsigniert, SideStore signiert sie).
-
-          Commit: \`${GITHUB_SHA}\`
-          NOTES
-          gh release create "$TAG" Duellbox.apk Duellbox.ipa \
-            --title "Duellbox Checkliste ${VERSION} (Build ${GITHUB_RUN_NUMBER})" \
-            --notes-file notes.md \
-            --target "$GITHUB_SHA" \
-            --latest
-          echo "### [Release öffnen](https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG})" >> "$GITHUB_STEP_SUMMARY"
