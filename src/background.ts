@@ -5,7 +5,7 @@ import * as Location from 'expo-location';
 import * as Notifications from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
-import { AppState, ListId, Shift, doneToday, isComplete, loadState, saveState } from './store';
+import { AppState, ListId, Settings, Shift, doneToday, isComplete, loadState, minToHHMM, saveState, shiftRoles, todaysShift } from './store';
 
 export const GEOFENCE_TASK = 'duellbox-geofence';
 const CHANNEL = 'erinnerungen';
@@ -46,40 +46,53 @@ async function notifyNow(title: string, body: string, list: ListId) {
 const fmt = (t: number) =>
   new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
 
-export async function scheduleShift(shift: Shift, remindBefore: number): Promise<string[]> {
+export async function scheduleShift(shift: Shift, settings: Settings): Promise<string[]> {
   const ok = await ensureNotificationPermission();
   if (!ok) return [];
+  const roles = shiftRoles(settings, shift);
+  const h = settings.hours?.[new Date(shift.start).getDay()];
   const ids: string[] = [];
   const now = Date.now();
-  const before = shift.start - remindBefore * 60_000;
+  const before = shift.start - settings.remindBeforeMinutes * 60_000;
   if (before > now) {
     ids.push(
       await Notifications.scheduleNotificationAsync({
-        content: {
-          title: `Schicht um ${fmt(shift.start)} Uhr`,
-          body: 'Gleich geht’s los. Denk an deine Aufsperr-Liste! 🔓',
-          data: { list: 'open' },
-          sound: true,
-        },
+        content: roles.open
+          ? {
+              title: `Aufsperren um ${fmt(shift.start)} Uhr 🔓`,
+              body: h ? `Öffnung um ${minToHHMM(h[0])} Uhr. Deine Aufsperr-Liste ist bereit.` : 'Deine Aufsperr-Liste ist bereit.',
+              data: { list: 'open' },
+              sound: true,
+            }
+          : { title: `Schicht um ${fmt(shift.start)} Uhr`, body: 'Gleich geht’s los. 💪', data: {}, sound: true },
         trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: before, channelId: CHANNEL },
       }),
     );
   }
   const endSoon = shift.end - 15 * 60_000;
-  if (endSoon > now) {
+  if (roles.close && endSoon > now) {
     ids.push(
       await Notifications.scheduleNotificationAsync({
-        content: {
-          title: 'Schichtende in 15 Minuten',
-          body: 'Zeit für die Zusperr-Liste. 🔒',
-          data: { list: 'close' },
-          sound: true,
-        },
+        content: { title: 'Gleich wird zugesperrt 🔒', body: 'Zeit für die Zusperr-Liste.', data: { list: 'close' }, sound: true },
         trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: endSoon, channelId: CHANNEL },
       }),
     );
   }
   return ids;
+}
+
+/** Alle künftigen Schicht-Erinnerungen neu planen (z.B. nach geänderten Öffnungszeiten). */
+export async function rescheduleAll(s: AppState): Promise<Shift[]> {
+  const out: Shift[] = [];
+  for (const sh of s.shifts) {
+    if (sh.end < Date.now()) {
+      out.push(sh);
+      continue;
+    }
+    await cancelShift(sh);
+    out.push({ ...sh, notificationIds: await scheduleShift(sh, s.settings) });
+  }
+  return out;
 }
 
 export async function cancelShift(shift: Shift) {
@@ -124,12 +137,19 @@ TaskManager.defineTask<{ eventType: Location.LocationGeofencingEventType }>(GEOF
   const last = s.lastGeofenceNotice[key] ?? 0;
   if (Date.now() - last < COOLDOWN) return;
 
+  // Sind Schichten bekannt, nur erinnern, wenn die heutige Schicht auf- bzw. zusperrt.
+  const shift = todaysShift(s);
+  const roles = shift ? shiftRoles(s.settings, shift) : null;
+  const knowsShifts = s.shifts.length > 0;
+
   if (enter) {
+    if (knowsShifts && !roles?.open) return;
     if (s.lists.open.items.length === 0 || isComplete(s, 'open')) return;
     await notifyNow('Willkommen in der Duellbox! 👋', 'Bereit fürs Aufsperren? Tipp hier für deine Liste.', 'open');
   } else {
     // Nur erinnern, wenn heute schon gearbeitet wurde (Aufsperren begonnen) und Zusperren offen ist.
-    const worked = doneToday(s, 'open').length > 0 || doneToday(s, 'close').length > 0;
+    if (knowsShifts && !roles?.close) return;
+    const worked = !!roles?.close || doneToday(s, 'open').length > 0 || doneToday(s, 'close').length > 0;
     if (!worked || s.lists.close.items.length === 0 || isComplete(s, 'close')) return;
     await notifyNow('Schon alles zugesperrt? 🔒', 'Deine Zusperr-Liste ist noch nicht fertig.', 'close');
   }

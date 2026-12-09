@@ -33,7 +33,7 @@ export function ChecklistScreen({ listId, onBack }: { listId: ListId; onBack: ()
   const total = list.items.length;
   const progress = prog.total ? prog.done / prog.total : 0;
   const complete = prog.total > 0 && prog.done >= prog.total;
-  const prioCount = list.items.filter((i) => i.prio).length;
+  const prioCount = list.items.filter((i) => i.prio && !i.optional).length;
   const wasComplete = useRef(complete);
 
   useEffect(() => {
@@ -46,11 +46,14 @@ export function ChecklistScreen({ listId, onBack }: { listId: ListId; onBack: ()
 
   // Reihenfolge: offene Pflichtpunkte, (im Stress) offene optionale, dann erledigte.
   const ordered = useMemo(() => {
+    const main = list.items.filter((i) => !i.optional);
     const isReq = (i: Item) => !stress || !!i.prio;
-    const open = list.items.filter((i) => !done.includes(i.id));
-    const fin = list.items.filter((i) => done.includes(i.id));
+    const open = main.filter((i) => !done.includes(i.id));
+    const fin = main.filter((i) => done.includes(i.id));
     return [...open.filter(isReq), ...open.filter((i) => !isReq(i)), ...fin];
   }, [list.items, done.join(','), stress]);
+  // "Bei Bedarf"-Punkte stehen in einem eigenen Bereich unten
+  const extras = useMemo(() => list.items.filter((i) => i.optional), [list.items]);
 
   const photoAndShare = async (item: Item) => {
     try {
@@ -172,6 +175,31 @@ export function ChecklistScreen({ listId, onBack }: { listId: ListId; onBack: ()
               </Animated.View>
             ))
           )}
+          {!editing && extras.length > 0 && (
+            <Animated.View layout={LinearTransition.springify().damping(16)}>
+              <Text style={[font.label, { color: colors.textDim, marginTop: space(6), marginBottom: space(2) }]}>Bei Bedarf</Text>
+              {extras.map((item) => (
+                <Animated.View key={item.id} layout={LinearTransition.springify().damping(16)}>
+                  <Row
+                    item={item}
+                    checked={done.includes(item.id)}
+                    optional={false}
+                    color={colors.textDim}
+                    onToggle={() => {
+                      const willCheck = !done.includes(item.id);
+                      if (willCheck && item.photo) {
+                        photoAndShare(item);
+                        return;
+                      }
+                      Haptics.impactAsync(willCheck ? Haptics.ImpactFeedbackStyle.Medium : Haptics.ImpactFeedbackStyle.Light);
+                      update((s) => toggleItem(s, listId, item.id));
+                    }}
+                    onLongPress={() => update((s) => toggleItem(s, listId, item.id))}
+                  />
+                </Animated.View>
+              ))}
+            </Animated.View>
+          )}
         </ScrollView>
       </KeyboardAvoidingView>
       <Confetti trigger={confetti} />
@@ -262,11 +290,13 @@ function EditList({ items, color, onChange }: { items: Item[]; color: string; on
           <TextInput
             value={it.text}
             onChangeText={(t) => onChange(items.map((x) => (x.id === it.id ? { ...x, text: t } : x)))}
-            style={[font.body, styles.input]}
+            style={[font.body, styles.input, { flexBasis: '80%' }]}
             placeholderTextColor={colors.textDim}
             multiline
           />
-          <SmallBtn label="⚡" active={!!it.prio} activeColor={colors.pink} onPress={() => onChange(items.map((x) => (x.id === it.id ? { ...x, prio: !x.prio } : x)))} />
+          <View style={{ flexBasis: '100%', height: 0 }} />
+          <SmallBtn label="⚡" active={!!it.prio} activeColor={colors.pink} onPress={() => onChange(items.map((x) => (x.id === it.id ? { ...x, prio: !x.prio, optional: x.prio ? x.optional : false } : x)))} />
+          <SmallBtn label="?" active={!!it.optional} activeColor={colors.textDim} onPress={() => onChange(items.map((x) => (x.id === it.id ? { ...x, optional: !x.optional, prio: x.optional ? x.prio : false } : x)))} />
           <SmallBtn label="📷" active={!!it.photo} activeColor={colors.violet} onPress={() => onChange(items.map((x) => (x.id === it.id ? { ...x, photo: !x.photo } : x)))} />
           <SmallBtn label="↑" onPress={() => move(i, -1)} />
           <SmallBtn
@@ -296,7 +326,7 @@ function EditList({ items, color, onChange }: { items: Item[]; color: string; on
         {draft.trim() ? <SmallBtn label="OK" onPress={add} /> : null}
       </View>
       <Text style={[font.small, { color: colors.textDim, marginTop: space(3) }]}>
-        ⚡ = Prio, muss auch an stressigen Tagen erledigt werden.{'\n'}📷 = Foto-Punkt: öffnet beim Abhaken die Kamera, danach kannst du das Bild z.B. in die WhatsApp-Gruppe schicken.{'\n'}↑ = nach oben schieben.{'\n\n'}Mit „Teilen“ schickst du die Liste an Kollegen. Sie fügen den Code in ihrer App unter Einstellungen ein.
+        ⚡ = Prio, muss auch an stressigen Tagen erledigt werden.{'\n'}? = Bei Bedarf, z.B. Müllsäcke wechseln. Zählt nicht zum Fortschritt.{'\n'}📷 = Foto-Punkt: öffnet beim Abhaken die Kamera, danach kannst du das Bild z.B. in die WhatsApp-Gruppe schicken.{'\n'}↑ = nach oben schieben.{'\n\n'}Mit „Teilen“ schickst du die Liste an Kollegen. Sie fügen den Code in ihrer App unter Einstellungen ein.
       </Text>
     </View>
   );
@@ -347,6 +377,7 @@ const styles = StyleSheet.create({
   stressBanner: { flexDirection: 'row', alignItems: 'center', gap: space(3), padding: space(4), borderRadius: radius.m, borderWidth: 1.5, borderColor: colors.pink, backgroundColor: 'rgba(255,20,147,0.12)', marginBottom: space(4) },
   editRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: space(2),
     backgroundColor: colors.surface,

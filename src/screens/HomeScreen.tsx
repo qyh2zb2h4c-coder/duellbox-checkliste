@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Logo } from '../components/Logo';
 import { Mascot } from '../components/Mascot';
 import { PressableScale, ProgressRing, SectionLabel } from '../components/ui';
-import { ListId, isComplete, progressOf, stressToday, useStore } from '../store';
+import { ListId, isComplete, progressOf, shiftRoles, stressToday, useStore } from '../store';
 import { colors, font, gradient, radius, space } from '../theme';
 
 export type Route = { name: 'home' } | { name: 'list'; id: ListId } | { name: 'shifts' } | { name: 'settings' } | { name: 'clocki' };
@@ -65,6 +65,7 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
                 <Text style={[font.title, { color: colors.accentText }]}>
                   {timeFmt(shift.start)} – {timeFmt(shift.end)} Uhr
                 </Text>
+                <RoleBadges roles={shiftRoles(state.settings, shift)} />
               </>
             ) : (
               <Text style={[font.title, { color: colors.accentText, marginTop: space(1) }]}>Tippe hier, um Schichten einzutragen</Text>
@@ -140,6 +141,19 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
       </PressableScale>
     );
   }
+}
+
+function RoleBadges({ roles }: { roles: { open: boolean; close: boolean } }) {
+  const items = [roles.open && '🔓 Du sperrst auf', roles.close && '🔒 Du sperrst zu'].filter(Boolean) as string[];
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: space(3) }}>
+      {(items.length ? items : ['Kein Auf- oder Zusperren']).map((t) => (
+        <View key={t} style={{ backgroundColor: 'rgba(0,0,0,0.28)', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 }}>
+          <Text style={{ color: '#fff', fontWeight: '900', fontSize: 12, letterSpacing: 0.4 }}>{t}</Text>
+        </View>
+      ))}
+    </View>
+  );
 }
 
 function LiveDot() {

@@ -3,7 +3,8 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 
 export type ListId = 'open' | 'close';
 // prio: muss auch im Stress-Modus erledigt werden. photo: Punkt öffnet Kamera und teilt das Foto (z.B. WhatsApp-Gruppe).
-export type Item = { id: string; text: string; prio?: boolean; photo?: boolean };
+// optional: "bei Bedarf", zählt nie zum Pflichtteil
+export type Item = { id: string; text: string; prio?: boolean; photo?: boolean; optional?: boolean };
 export type Checklist = { id: ListId; title: string; items: Item[] };
 export type Shift = { id: string; start: number; end: number; notificationIds: string[]; clockiId?: string };
 export type Settings = {
@@ -18,6 +19,8 @@ export type Settings = {
   mascotIdle: string | null;
   mascotTalk: string | null;
   mascotText: string;
+  // Öffnungszeiten je Wochentag (0 = Sonntag), Minuten ab Mitternacht, null = geschlossen
+  hours: ([number, number] | null)[];
 };
 export type AppState = {
   lists: Record<ListId, Checklist>;
@@ -58,6 +61,8 @@ export const defaultState = (): AppState => ({
     mascotIdle: null,
     mascotTalk: null,
     mascotText: 'Wenn Kunden kommen aufstehen und nicht im Sitzen arbeiten!',
+    // Duellbox Nürnberg: Mi–Fr 15–23 Uhr, Sa–So 10–23 Uhr
+    hours: [[600, 1380], null, null, [900, 1380], [900, 1380], [900, 1380], [600, 1380]],
   },
   lastGeofenceNotice: {},
   stress: { date: '', on: false },
@@ -89,6 +94,32 @@ export async function saveState(s: AppState) {
   await AsyncStorage.setItem(KEY, JSON.stringify(s));
 }
 
+/** Ist die Schicht eine Aufsperr- und/oder Zusperr-Schicht? (nach Öffnungszeiten) */
+export function shiftRoles(settings: Settings, shift: { start: number; end: number }) {
+  const d = new Date(shift.start);
+  const h = settings.hours?.[d.getDay()];
+  if (!h) return { open: false, close: false };
+  const midnight = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const startMin = (shift.start - midnight) / 60_000;
+  const endMin = (shift.end - midnight) / 60_000;
+  return { open: startMin < h[0], close: endMin >= h[1] };
+}
+
+/** Heutige Schicht (laufend oder heute beginnend). */
+export function todaysShift(s: AppState): Shift | undefined {
+  const now = Date.now();
+  const t = today();
+  return (
+    s.shifts.find((x) => x.start <= now && x.end >= now) ??
+    s.shifts.find((x) => {
+      const d = new Date(x.start);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` === t;
+    })
+  );
+}
+
+export const minToHHMM = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+
 /** Erledigte Punkte für heute (alte Tage zählen nicht mehr). */
 export function doneToday(s: AppState, id: ListId): string[] {
   const c = s.checks[id];
@@ -103,7 +134,7 @@ export function stressToday(s: AppState) {
 
 /** Punkte, die heute erledigt werden müssen (im Stress-Modus nur Prios). */
 export function requiredItems(s: AppState, id: ListId): Item[] {
-  const items = s.lists[id].items;
+  const items = s.lists[id].items.filter((i) => !i.optional);
   return stressToday(s) ? items.filter((i) => i.prio) : items;
 }
 
@@ -196,7 +227,7 @@ function fromB64(b64: string) {
 }
 
 export function exportCode(list: Checklist): string {
-  return PREFIX + toB64(JSON.stringify({ id: list.id, items: list.items.map((i) => ({ t: i.text, p: i.prio ? 1 : 0, f: i.photo ? 1 : 0 })) }));
+  return PREFIX + toB64(JSON.stringify({ id: list.id, items: list.items.map((i) => ({ t: i.text, p: i.prio ? 1 : 0, f: i.photo ? 1 : 0, o: i.optional ? 1 : 0 })) }));
 }
 
 export function parseCode(text: string): { id: ListId; items: Omit<Item, 'id'>[] } | null {
@@ -206,7 +237,7 @@ export function parseCode(text: string): { id: ListId; items: Omit<Item, 'id'>[]
     const data = JSON.parse(fromB64(m[1]));
     if ((data.id === 'open' || data.id === 'close') && Array.isArray(data.items)) {
       const items = data.items
-        .map((x: any) => (typeof x === 'string' ? { text: x } : { text: String(x?.t ?? ''), prio: !!x?.p, photo: !!x?.f }))
+        .map((x: any) => (typeof x === 'string' ? { text: x } : { text: String(x?.t ?? ''), prio: !!x?.p, photo: !!x?.f, optional: !!x?.o }))
         .filter((x: Omit<Item, 'id'>) => x.text.trim());
       return { id: data.id, items };
     }

@@ -109,7 +109,7 @@ export function ClockiSync({ nonce }: { nonce: number }) {
           keep.splice(dup, 1);
         }
         const sh: Shift = { id: newId(), start, end, notificationIds: [], clockiId: r.id };
-        sh.notificationIds = await scheduleShift(sh, s.settings.remindBeforeMinutes);
+        sh.notificationIds = await scheduleShift(sh, s.settings);
         keep.push(sh);
       }
       update((st) => ({ ...st, shifts: keep, clockiSync: { at: Date.now(), status: 'ok', count: rows.length } }));

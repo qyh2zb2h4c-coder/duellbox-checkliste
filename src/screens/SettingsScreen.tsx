@@ -5,9 +5,9 @@ import * as Location from 'expo-location';
 import React, { useState } from 'react';
 import { Alert, Image, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { GeofenceResult, startGeofence, stopGeofence } from '../background';
+import { GeofenceResult, rescheduleAll, startGeofence, stopGeofence } from '../background';
 import { Button, SectionLabel } from '../components/ui';
-import { newId, parseCode, setItems, useStore } from '../store';
+import { minToHHMM, newId, parseCode, setItems, useStore } from '../store';
 import { colors, font, radius, space } from '../theme';
 
 const MESSAGES: Record<Exclude<GeofenceResult, 'ok'>, string> = {
@@ -26,6 +26,27 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
   const [code, setCode] = useState('');
 
   const setSettings = (patch: Partial<typeof st>) => update((s) => ({ ...s, settings: { ...s.settings, ...patch } }));
+
+  // Einstellungen ändern, die Erinnerungen betreffen, und danach neu planen
+  const setAndReschedule = async (patch: Partial<typeof st>) => {
+    const next = { ...state, settings: { ...st, ...patch } };
+    const shifts = await rescheduleAll(next);
+    update((s) => ({ ...s, settings: { ...s.settings, ...patch }, shifts }));
+  };
+
+  const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+  const DAY_IDX = [1, 2, 3, 4, 5, 6, 0];
+  const changeHours = (day: number, which: 0 | 1 | 'toggle', delta = 0) => {
+    const hours = [...st.hours];
+    const cur = hours[day];
+    if (which === 'toggle') hours[day] = cur ? null : [900, 1380];
+    else if (cur) {
+      const v: [number, number] = [...cur] as [number, number];
+      v[which] = Math.max(0, Math.min(1440, v[which] + delta));
+      hours[day] = v;
+    }
+    setAndReschedule({ hours });
+  };
 
   const restartIfOn = async (lat: number, lon: number) => {
     if (!st.geofenceEnabled) return;
@@ -172,7 +193,7 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
           <View style={[styles.rowBetween, { marginTop: space(4) }]}>
             <Text style={[font.body, { color: colors.text, flex: 1 }]}>Vor Schichtbeginn erinnern</Text>
             {[15, 30, 60].map((m) => (
-              <Pressable key={m} onPress={() => setSettings({ remindBeforeMinutes: m })} style={[styles.pill, st.remindBeforeMinutes === m && { backgroundColor: colors.accent }]}>
+              <Pressable key={m} onPress={() => setAndReschedule({ remindBeforeMinutes: m })} style={[styles.pill, st.remindBeforeMinutes === m && { backgroundColor: colors.accent }]}>
                 <Text style={{ color: st.remindBeforeMinutes === m ? colors.accentText : colors.text, fontWeight: '800' }}>{m}′</Text>
               </Pressable>
             ))}
@@ -192,6 +213,36 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
               </Pressable>
             ))}
           </View>
+        </View>
+
+        <SectionLabel>Öffnungszeiten</SectionLabel>
+        <View style={styles.card}>
+          <Text style={[font.small, { color: colors.textDim, marginBottom: space(3) }]}>
+            Beginnt deine Schicht vor der Öffnung, sperrst du auf. Endet sie zur Schließzeit, sperrst du zu. Danach richten sich die Erinnerungen.
+          </Text>
+          {DAY_IDX.map((d, i) => {
+            const h = st.hours[d];
+            return (
+              <View key={d} style={[styles.rowBetween, { paddingVertical: space(2) }]}>
+                <Pressable onPress={() => changeHours(d, 'toggle')} style={[styles.pill, { width: 52, alignItems: 'center' }, h && { backgroundColor: colors.violet }]}>
+                  <Text style={{ color: colors.text, fontWeight: '900' }}>{DAYS[i]}</Text>
+                </Pressable>
+                {h ? (
+                  <>
+                    <Step label="−" onPress={() => changeHours(d, 0, -30)} />
+                    <Text style={[font.body, { color: colors.text, width: 52, textAlign: 'center' }]}>{minToHHMM(h[0])}</Text>
+                    <Step label="+" onPress={() => changeHours(d, 0, 30)} />
+                    <Text style={{ color: colors.textDim }}>–</Text>
+                    <Step label="−" onPress={() => changeHours(d, 1, -30)} />
+                    <Text style={[font.body, { color: colors.text, width: 52, textAlign: 'center' }]}>{minToHHMM(h[1])}</Text>
+                    <Step label="+" onPress={() => changeHours(d, 1, 30)} />
+                  </>
+                ) : (
+                  <Text style={[font.body, { color: colors.textDim, flex: 1 }]}>geschlossen</Text>
+                )}
+              </View>
+            );
+          })}
         </View>
 
         <SectionLabel>Liste von Kollegen importieren</SectionLabel>
@@ -243,9 +294,17 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
           <TextInput value={st.clockiUrl} onChangeText={(t) => setSettings({ clockiUrl: t })} autoCapitalize="none" keyboardType="url" style={[font.small, styles.input]} />
         </View>
 
-        <Text style={[font.small, { color: colors.textDim, marginTop: space(8), textAlign: 'center' }]}>Duellbox Checkliste · Version 1.2</Text>
+        <Text style={[font.small, { color: colors.textDim, marginTop: space(8), textAlign: 'center' }]}>Duellbox Checkliste · Version 1.3</Text>
       </ScrollView>
     </View>
+  );
+}
+
+function Step({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} hitSlop={6} style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: colors.surfaceHi, alignItems: 'center', justifyContent: 'center' }}>
+      <Text style={{ color: colors.text, fontWeight: '900' }}>{label}</Text>
+    </Pressable>
   );
 }
 

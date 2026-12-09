@@ -5,7 +5,7 @@ import Animated, { FadeInDown, FadeOut, LinearTransition } from 'react-native-re
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { cancelShift, scheduleShift } from '../background';
 import { Button, PressableScale, SectionLabel } from '../components/ui';
-import { Shift, newId, useStore } from '../store';
+import { Shift, newId, shiftRoles, useStore } from '../store';
 import { colors, font, radius, space } from '../theme';
 
 const timeFmt = (t: number) => new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
@@ -37,7 +37,7 @@ export function ShiftsScreen({ onBack }: { onBack: () => void }) {
     let e = base + end * 60_000;
     if (e <= s) e += 24 * 60 * 60_000; // über Mitternacht
     const shift: Shift = { id: newId(), start: s, end: e, notificationIds: [] };
-    shift.notificationIds = await scheduleShift(shift, state.settings.remindBeforeMinutes);
+    shift.notificationIds = await scheduleShift(shift, state.settings);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     update((st) => ({ ...st, shifts: [...st.shifts.filter((x) => x.end > Date.now() - 86_400_000), shift] }));
   };
@@ -100,7 +100,13 @@ export function ShiftsScreen({ onBack }: { onBack: () => void }) {
                 <Text style={[font.title, { color: colors.text, fontSize: 19 }]}>
                   {timeFmt(s.start)} – {timeFmt(s.end)}
                 </Text>
-                <Text style={[font.small, { color: colors.textDim }]}>{dateFmt(s.start)} · {s.clockiId ? 'aus Clocki' : 'Tippen zum Löschen'}</Text>
+                <Text style={[font.small, { color: colors.textDim }]}>
+                  {dateFmt(s.start)} · {s.clockiId ? 'aus Clocki' : 'Tippen zum Löschen'}
+                  {(() => {
+                    const r = shiftRoles(state.settings, s);
+                    return (r.open ? ' · 🔓 Aufsperren' : '') + (r.close ? ' · 🔒 Zusperren' : '');
+                  })()}
+                </Text>
               </View>
             </PressableScale>
           </Animated.View>
