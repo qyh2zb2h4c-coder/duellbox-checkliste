@@ -1,7 +1,9 @@
 import * as Clipboard from 'expo-clipboard';
+import { File, Paths } from 'expo-file-system';
+import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 import React, { useState } from 'react';
-import { Alert, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Alert, Image, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GeofenceResult, startGeofence, stopGeofence } from '../background';
 import { Button, SectionLabel } from '../components/ui';
@@ -91,12 +93,50 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
       {
         text: 'Übernehmen',
         onPress: () => {
-          update((s) => setItems(s, data.id, data.items.map((t) => ({ id: newId(), text: t }))));
+          update((s) => setItems(s, data.id, data.items.map((it) => ({ ...it, id: newId() }))));
           setCode('');
           Alert.alert('Fertig', `Die Liste „${title}“ ist jetzt da.`);
         },
       },
     ]);
+  };
+
+  // Bild aus der Galerie wählen und in den App-Speicher kopieren (bleibt nur auf diesem Handy).
+  const pickMascot = async (key: 'mascotIdle' | 'mascotTalk') => {
+    try {
+      const res = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        quality: 1,
+        // Original-PNG behalten, sonst geht der transparente Hintergrund verloren
+        preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Current,
+      });
+      if (res.canceled || !res.assets?.[0]) return;
+      const src = new File(res.assets[0].uri);
+      const ext = (res.assets[0].fileName ?? res.assets[0].uri).split('.').pop()?.toLowerCase() || 'png';
+      const dest = new File(Paths.document, `${key}-${Date.now()}.${ext}`);
+      src.copy(dest);
+      const old = st[key];
+      if (old) {
+        try {
+          new File(old).delete();
+        } catch {}
+      }
+      setSettings({ [key]: dest.uri } as any);
+    } catch (e: any) {
+      Alert.alert('Hat nicht geklappt', e?.message ?? String(e));
+    }
+  };
+
+  const clearMascot = () => {
+    for (const k of ['mascotIdle', 'mascotTalk'] as const) {
+      const u = st[k];
+      if (u) {
+        try {
+          new File(u).delete();
+        } catch {}
+      }
+    }
+    setSettings({ mascotIdle: null, mascotTalk: null });
   };
 
   return (
@@ -170,12 +210,40 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
           </View>
         </View>
 
+        <SectionLabel>Comic-Figur</SectionLabel>
+        <View style={styles.card}>
+          <Text style={[font.small, { color: colors.textDim, marginBottom: space(3) }]}>
+            Erscheint unten rechts auf der Startseite. Antippen, dann gibt es den Spruch. Die Bilder bleiben nur auf diesem Handy.
+          </Text>
+          <View style={{ flexDirection: 'row', gap: space(3) }}>
+            {(['mascotIdle', 'mascotTalk'] as const).map((k) => (
+              <Pressable key={k} onPress={() => pickMascot(k)} style={styles.slot}>
+                {st[k] ? (
+                  <Image source={{ uri: st[k]! }} style={{ width: '100%', height: '100%' }} resizeMode="contain" />
+                ) : (
+                  <Text style={{ color: colors.textDim, fontSize: 28 }}>＋</Text>
+                )}
+                <Text style={[font.small, styles.slotLabel]}>{k === 'mascotIdle' ? 'Normal' : 'Zeigefinger'}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <TextInput
+            value={st.mascotText}
+            onChangeText={(t) => setSettings({ mascotText: t })}
+            style={[font.small, styles.input, { marginTop: space(3) }]}
+            multiline
+            placeholder="Spruch"
+            placeholderTextColor={colors.textDim}
+          />
+          {(st.mascotIdle || st.mascotTalk) && <Button title="Figur entfernen" variant="danger" onPress={clearMascot} style={{ marginTop: space(3) }} />}
+        </View>
+
         <SectionLabel>Clocki</SectionLabel>
         <View style={styles.card}>
           <TextInput value={st.clockiUrl} onChangeText={(t) => setSettings({ clockiUrl: t })} autoCapitalize="none" keyboardType="url" style={[font.small, styles.input]} />
         </View>
 
-        <Text style={[font.small, { color: colors.textDim, marginTop: space(8), textAlign: 'center' }]}>Duellbox Checkliste · Version 1.0</Text>
+        <Text style={[font.small, { color: colors.textDim, marginTop: space(8), textAlign: 'center' }]}>Duellbox Checkliste · Version 1.1</Text>
       </ScrollView>
     </View>
   );
@@ -186,5 +254,7 @@ const styles = StyleSheet.create({
   card: { backgroundColor: colors.surface, borderRadius: radius.l, padding: space(4) },
   input: { color: colors.text, backgroundColor: colors.surfaceHi, borderRadius: radius.s, paddingHorizontal: space(3), paddingVertical: space(3) },
   rowBetween: { flexDirection: 'row', alignItems: 'center', gap: space(2) },
+  slot: { flex: 1, aspectRatio: 1, borderRadius: radius.m, backgroundColor: colors.surfaceHi, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', borderWidth: 1.5, borderColor: colors.border, borderStyle: 'dashed' },
+  slotLabel: { position: 'absolute', bottom: 6, color: colors.text, backgroundColor: 'rgba(0,0,0,0.6)', paddingHorizontal: 8, borderRadius: 8, overflow: 'hidden' },
   pill: { paddingHorizontal: space(3), paddingVertical: space(2), borderRadius: 999, backgroundColor: colors.surfaceHi },
 });

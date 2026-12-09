@@ -1,21 +1,33 @@
 import * as Notifications from 'expo-notifications';
+import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect, useState } from 'react';
 import { BackHandler, View } from 'react-native';
-import Animated, { FadeIn, SlideInRight, SlideOutRight } from 'react-native-reanimated';
+import Animated, { SlideInRight, SlideOutRight, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ensureNotificationPermission } from './src/background';
+import { Splash } from './src/components/Splash';
 import { ChecklistScreen } from './src/screens/ChecklistScreen';
+import { ClockiScreen } from './src/screens/ClockiScreen';
 import { HomeScreen, Route } from './src/screens/HomeScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { ShiftsScreen } from './src/screens/ShiftsScreen';
 import { ListId, StoreProvider, useStore } from './src/store';
 import { colors } from './src/theme';
 
+SplashScreen.preventAutoHideAsync().catch(() => {});
+
 function Root() {
   const { ready } = useStore();
   const [route, setRoute] = useState<Route>({ name: 'home' });
   const back = () => setRoute({ name: 'home' });
+  const [splash, setSplash] = useState(true);
+  const appScale = useSharedValue(1.12);
+  const appStyle = useAnimatedStyle(() => ({ transform: [{ scale: appScale.value }] }));
+
+  useEffect(() => {
+    if (ready) SplashScreen.hide();
+  }, [ready]);
 
   useEffect(() => {
     ensureNotificationPermission();
@@ -41,7 +53,7 @@ function Root() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <Animated.View entering={FadeIn.duration(400)} style={{ flex: 1 }}>
+      <Animated.View style={[{ flex: 1 }, appStyle]}>
         <HomeScreen go={setRoute} />
       </Animated.View>
       {route.name !== 'home' && (
@@ -54,7 +66,16 @@ function Root() {
           {route.name === 'list' && <ChecklistScreen listId={route.id} onBack={back} />}
           {route.name === 'shifts' && <ShiftsScreen onBack={back} />}
           {route.name === 'settings' && <SettingsScreen onBack={back} />}
+          {route.name === 'clocki' && <ClockiScreen onBack={back} />}
         </Animated.View>
+      )}
+      {splash && (
+        <Splash
+          onZoomStart={() => {
+            appScale.value = withSpring(1, { damping: 18, stiffness: 120 });
+          }}
+          onDone={() => setSplash(false)}
+        />
       )}
     </View>
   );

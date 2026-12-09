@@ -2,7 +2,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 export type ListId = 'open' | 'close';
-export type Item = { id: string; text: string };
+// prio: muss auch im Stress-Modus erledigt werden. photo: Punkt öffnet Kamera und teilt das Foto (z.B. WhatsApp-Gruppe).
+export type Item = { id: string; text: string; prio?: boolean; photo?: boolean };
 export type Checklist = { id: ListId; title: string; items: Item[] };
 export type Shift = { id: string; start: number; end: number; notificationIds: string[] };
 export type Settings = {
@@ -13,6 +14,10 @@ export type Settings = {
   geofenceEnabled: boolean;
   remindBeforeMinutes: number;
   clockiUrl: string;
+  // Comic-Figur: lokale Bilder vom Handy (nicht im Repo)
+  mascotIdle: string | null;
+  mascotTalk: string | null;
+  mascotText: string;
 };
 export type AppState = {
   lists: Record<ListId, Checklist>;
@@ -21,6 +26,8 @@ export type AppState = {
   shifts: Shift[];
   settings: Settings;
   lastGeofenceNotice: Record<string, number>;
+  // Stress-Modus gilt nur für den jeweiligen Tag
+  stress: { date: string; on: boolean };
 };
 
 const KEY = 'duellbox-checkliste/v1';
@@ -47,8 +54,12 @@ export const defaultState = (): AppState => ({
     geofenceEnabled: false,
     remindBeforeMinutes: 30,
     clockiUrl: 'https://clocki.warnatsystems.com',
+    mascotIdle: null,
+    mascotTalk: null,
+    mascotText: 'Wenn Kunden kommen aufstehen und nicht im Sitzen arbeiten!',
   },
   lastGeofenceNotice: {},
+  stress: { date: '', on: false },
 });
 
 export async function loadState(): Promise<AppState> {
@@ -64,6 +75,7 @@ export async function loadState(): Promise<AppState> {
       checks: { ...base.checks, ...(parsed.checks ?? {}) },
       settings: { ...base.settings, ...(parsed.settings ?? {}) },
       lastGeofenceNotice: parsed.lastGeofenceNotice ?? {},
+      stress: parsed.stress ?? base.stress,
     };
   } catch {
     return defaultState();
@@ -82,9 +94,37 @@ export function doneToday(s: AppState, id: ListId): string[] {
   return c.done.filter((d) => valid.has(d));
 }
 
+export function stressToday(s: AppState) {
+  return s.stress.on && s.stress.date === today();
+}
+
+/** Punkte, die heute erledigt werden müssen (im Stress-Modus nur Prios). */
+export function requiredItems(s: AppState, id: ListId): Item[] {
+  const items = s.lists[id].items;
+  return stressToday(s) ? items.filter((i) => i.prio) : items;
+}
+
 export function isComplete(s: AppState, id: ListId) {
-  const n = s.lists[id].items.length;
-  return n > 0 && doneToday(s, id).length >= n;
+  const req = requiredItems(s, id);
+  const done = new Set(doneToday(s, id));
+  return req.length > 0 && req.every((i) => done.has(i.id));
+}
+
+export function progressOf(s: AppState, id: ListId) {
+  const req = requiredItems(s, id);
+  const done = new Set(doneToday(s, id));
+  const n = req.filter((i) => done.has(i.id)).length;
+  return { done: n, total: req.length };
+}
+
+export function setStress(s: AppState, on: boolean): AppState {
+  return { ...s, stress: { date: today(), on } };
+}
+
+export function markDone(s: AppState, list: ListId, itemId: string): AppState {
+  const done = doneToday(s, list);
+  if (done.includes(itemId)) return s;
+  return { ...s, checks: { ...s.checks, [list]: { date: today(), done: [...done, itemId] } } };
 }
 
 type Ctx = {
@@ -153,16 +193,19 @@ function fromB64(b64: string) {
 }
 
 export function exportCode(list: Checklist): string {
-  return PREFIX + toB64(JSON.stringify({ id: list.id, items: list.items.map((i) => i.text) }));
+  return PREFIX + toB64(JSON.stringify({ id: list.id, items: list.items.map((i) => ({ t: i.text, p: i.prio ? 1 : 0, f: i.photo ? 1 : 0 })) }));
 }
 
-export function parseCode(text: string): { id: ListId; items: string[] } | null {
+export function parseCode(text: string): { id: ListId; items: Omit<Item, 'id'>[] } | null {
   const m = text.match(/DBX1:([A-Za-z0-9+/=]+)/);
   if (!m) return null;
   try {
     const data = JSON.parse(fromB64(m[1]));
     if ((data.id === 'open' || data.id === 'close') && Array.isArray(data.items)) {
-      return { id: data.id, items: data.items.filter((x: unknown) => typeof x === 'string' && x.trim()) };
+      const items = data.items
+        .map((x: any) => (typeof x === 'string' ? { text: x } : { text: String(x?.t ?? ''), prio: !!x?.p, photo: !!x?.f }))
+        .filter((x: Omit<Item, 'id'>) => x.text.trim());
+      return { id: data.id, items };
     }
   } catch {}
   return null;

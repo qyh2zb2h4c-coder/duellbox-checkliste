@@ -1,14 +1,15 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import React, { useEffect } from 'react';
-import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown, useAnimatedStyle, useSharedValue, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Logo } from '../components/Logo';
+import { Mascot } from '../components/Mascot';
 import { PressableScale, ProgressRing, SectionLabel } from '../components/ui';
-import { ListId, doneToday, isComplete, useStore } from '../store';
+import { ListId, isComplete, progressOf, stressToday, useStore } from '../store';
 import { colors, font, gradient, radius, space } from '../theme';
 
-export type Route = { name: 'home' } | { name: 'list'; id: ListId } | { name: 'shifts' } | { name: 'settings' };
+export type Route = { name: 'home' } | { name: 'list'; id: ListId } | { name: 'shifts' } | { name: 'settings' } | { name: 'clocki' };
 
 const dayFmt = (t: number) => {
   const d = new Date(t);
@@ -37,7 +38,8 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
   const shift = current ?? next;
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ paddingTop: insets.top + space(4), paddingHorizontal: space(5), paddingBottom: insets.bottom + space(10) }}>
+    <View style={{ flex: 1, backgroundColor: colors.bg }}>
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingTop: insets.top + space(4), paddingHorizontal: space(5), paddingBottom: insets.bottom + (state.settings.mascotIdle ? 160 : space(10)) }}>
       <Animated.View entering={FadeInDown.springify()} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
         <Logo height={30} />
         <PressableScale onPress={() => go({ name: 'settings' })} style={styles.iconBtn}>
@@ -82,7 +84,7 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
 
       <SectionLabel>Zeiterfassung</SectionLabel>
       <Animated.View entering={FadeInDown.delay(340).springify()}>
-        <PressableScale onPress={() => Linking.openURL(state.settings.clockiUrl)} style={styles.clocki}>
+        <PressableScale onPress={() => go({ name: 'clocki' })} style={styles.clocki}>
           <View style={styles.clockiIcon}>
             <Text style={{ fontSize: 22 }}>⏱️</Text>
           </View>
@@ -108,12 +110,13 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
         </Animated.View>
       )}
     </ScrollView>
+    <Mascot />
+    </View>
   );
 
   function ListCard({ id, onPress }: { id: ListId; onPress: () => void }) {
     const list = state.lists[id];
-    const done = doneToday(state, id).length;
-    const total = list.items.length;
+    const { done, total } = progressOf(state, id);
     const color = id === 'open' ? colors.open : colors.close;
     const complete = isComplete(state, id);
     return (
@@ -123,7 +126,7 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
         </ProgressRing>
         <Text style={[font.title, { color: colors.text, marginTop: space(4) }]}>{list.title}</Text>
         <Text style={[font.small, { color: complete ? colors.success : colors.textDim, marginTop: 2 }]}>
-          {total === 0 ? 'Liste anlegen' : complete ? 'Erledigt' : `${done} von ${total}`}
+          {list.items.length === 0 ? 'Liste anlegen' : complete ? 'Erledigt' : `${done} von ${total}${stressToday(state) ? ' Prio' : ''}`}
         </Text>
       </PressableScale>
     );

@@ -1,4 +1,6 @@
 import * as Haptics from 'expo-haptics';
+import * as ImagePicker from 'expo-image-picker';
+import * as Sharing from 'expo-sharing';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import Animated, {
@@ -15,7 +17,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CheckCircle, Confetti, PressableScale, ProgressRing } from '../components/ui';
-import { Item, ListId, doneToday, exportCode, newId, resetList, setItems, toggleItem, useStore } from '../store';
+import { Item, ListId, doneToday, exportCode, markDone, newId, progressOf, resetList, setItems, setStress, stressToday, toggleItem, useStore } from '../store';
 import { colors, font, radius, space } from '../theme';
 
 export function ChecklistScreen({ listId, onBack }: { listId: ListId; onBack: () => void }) {
@@ -26,9 +28,12 @@ export function ChecklistScreen({ listId, onBack }: { listId: ListId; onBack: ()
   const color = listId === 'open' ? colors.open : colors.close;
   const [editing, setEditing] = useState(list.items.length === 0);
   const [confetti, setConfetti] = useState(0);
+  const stress = stressToday(state);
+  const prog = progressOf(state, listId);
   const total = list.items.length;
-  const progress = total ? done.length / total : 0;
-  const complete = total > 0 && done.length >= total;
+  const progress = prog.total ? prog.done / prog.total : 0;
+  const complete = prog.total > 0 && prog.done >= prog.total;
+  const prioCount = list.items.filter((i) => i.prio).length;
   const wasComplete = useRef(complete);
 
   useEffect(() => {
@@ -39,11 +44,34 @@ export function ChecklistScreen({ listId, onBack }: { listId: ListId; onBack: ()
     wasComplete.current = complete;
   }, [complete]);
 
+  // Reihenfolge: offene Pflichtpunkte, (im Stress) offene optionale, dann erledigte.
   const ordered = useMemo(() => {
+    const isReq = (i: Item) => !stress || !!i.prio;
     const open = list.items.filter((i) => !done.includes(i.id));
     const fin = list.items.filter((i) => done.includes(i.id));
-    return [...open, ...fin];
-  }, [list.items, done.join(',')]);
+    return [...open.filter(isReq), ...open.filter((i) => !isReq(i)), ...fin];
+  }, [list.items, done.join(','), stress]);
+
+  const photoAndShare = async (item: Item) => {
+    try {
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert('Kamera', 'Bitte erlaube den Kamerazugriff in den Einstellungen.');
+        return;
+      }
+      const res = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.7 });
+      if (res.canceled || !res.assets?.[0]) return;
+      if (!(await Sharing.isAvailableAsync())) {
+        Alert.alert('Teilen nicht möglich', 'Auf diesem Gerät ist Teilen nicht verfügbar.');
+        return;
+      }
+      await Sharing.shareAsync(res.assets[0].uri, { mimeType: 'image/jpeg', dialogTitle: item.text, UTI: 'public.jpeg' });
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      update((s) => markDone(s, listId, item.id));
+    } catch (e: any) {
+      Alert.alert('Hat nicht geklappt', e?.message ?? String(e));
+    }
+  };
 
   const share = async () => {
     if (!total) return;
@@ -65,7 +93,7 @@ export function ChecklistScreen({ listId, onBack }: { listId: ListId; onBack: ()
         </View>
         <ProgressRing progress={progress} color={color} size={62}>
           <Text style={{ color: colors.text, fontWeight: '900', fontSize: 15 }}>
-            {done.length}/{total}
+            {prog.done}/{prog.total}
           </Text>
         </ProgressRing>
       </View>
@@ -74,6 +102,21 @@ export function ChecklistScreen({ listId, onBack }: { listId: ListId; onBack: ()
         <Chip label={editing ? 'Fertig' : 'Bearbeiten'} active={editing} onPress={() => setEditing((e) => !e)} />
         {!editing && total > 0 && <Chip label="Zurücksetzen" onPress={() => update((s) => resetList(s, listId))} />}
         {total > 0 && <Chip label="Teilen" onPress={share} />}
+        {!editing && total > 0 && (
+          <Chip
+            label={stress ? '🔥 Stress an' : '🔥 Stressiger Tag'}
+            active={stress}
+            activeColor={colors.pink}
+            onPress={() => {
+              if (!stress && prioCount === 0) {
+                Alert.alert('Noch keine Prio-Punkte', 'Markiere unter „Bearbeiten“ mit dem Blitz, was auch an stressigen Tagen erledigt werden muss.');
+                return;
+              }
+              Haptics.notificationAsync(stress ? Haptics.NotificationFeedbackType.Success : Haptics.NotificationFeedbackType.Warning);
+              update((s) => setStress(s, !stress));
+            }}
+          />
+        )}
       </View>
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -88,6 +131,15 @@ export function ChecklistScreen({ listId, onBack }: { listId: ListId; onBack: ()
             </Animated.View>
           )}
 
+          {stress && !editing && total > 0 && (
+            <Animated.View entering={FadeInDown.springify()} exiting={FadeOut} style={styles.stressBanner}>
+              <Text style={{ fontSize: 24 }}>🔥</Text>
+              <Text style={[font.small, { color: colors.text, flex: 1 }]}>
+                Stressiger Tag: Nur die {prioCount} Prio-Punkte sind Pflicht. Der Rest ist heute optional.
+              </Text>
+            </Animated.View>
+          )}
+
           {editing ? (
             <EditList items={list.items} color={color} onChange={(items) => update((s) => setItems(s, listId, items))} />
           ) : total === 0 ? (
@@ -99,12 +151,21 @@ export function ChecklistScreen({ listId, onBack }: { listId: ListId; onBack: ()
             ordered.map((item, idx) => (
               <Animated.View key={item.id} layout={LinearTransition.springify().damping(16)} entering={FadeInDown.delay(idx * 40).springify()}>
                 <Row
-                  text={item.text}
+                  item={item}
                   checked={done.includes(item.id)}
+                  optional={stress && !item.prio}
                   color={color}
                   onToggle={() => {
                     const willCheck = !done.includes(item.id);
+                    if (willCheck && item.photo) {
+                      photoAndShare(item);
+                      return;
+                    }
                     Haptics.impactAsync(willCheck ? Haptics.ImpactFeedbackStyle.Medium : Haptics.ImpactFeedbackStyle.Light);
+                    update((s) => toggleItem(s, listId, item.id));
+                  }}
+                  onLongPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
                     update((s) => toggleItem(s, listId, item.id));
                   }}
                 />
@@ -118,7 +179,21 @@ export function ChecklistScreen({ listId, onBack }: { listId: ListId; onBack: ()
   );
 }
 
-function Row({ text, checked, color, onToggle }: { text: string; checked: boolean; color: string; onToggle: () => void }) {
+function Row({
+  item,
+  checked,
+  optional,
+  color,
+  onToggle,
+  onLongPress,
+}: {
+  item: Item;
+  checked: boolean;
+  optional: boolean;
+  color: string;
+  onToggle: () => void;
+  onLongPress: () => void;
+}) {
   const strike = useSharedValue(checked ? 1 : 0);
   const flash = useSharedValue(0);
   const [w, setW] = useState(0);
@@ -131,16 +206,36 @@ function Row({ text, checked, color, onToggle }: { text: string; checked: boolea
   const glow = useAnimatedStyle(() => ({ opacity: flash.value * 0.22 }));
 
   return (
-    <PressableScale onPress={onToggle} haptic={false} style={[styles.row, checked && { borderColor: colors.border, backgroundColor: colors.bg }]}>
+    <PressableScale
+      onPress={onToggle}
+      onLongPress={item.photo ? onLongPress : undefined}
+      haptic={false}
+      style={[styles.row, checked && { borderColor: colors.border, backgroundColor: colors.bg }, optional && !checked && { opacity: 0.45 }]}
+    >
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: color, borderRadius: radius.m }, glow]} />
       <CheckCircle checked={checked} color={color} />
       <View style={{ flex: 1, marginLeft: space(4), justifyContent: 'center' }}>
         <Animated.Text onLayout={(e) => setW(e.nativeEvent.layout.width)} style={[font.body, { color: colors.text, alignSelf: 'flex-start' }, txt]}>
-          {text}
+          {item.text}
         </Animated.Text>
         <Animated.View pointerEvents="none" style={[{ position: 'absolute', height: 2.5, backgroundColor: color, borderRadius: 2, top: '50%' }, line]} />
+        {(item.prio || item.photo || optional) && (
+          <View style={{ flexDirection: 'row', gap: 6, marginTop: 6 }}>
+            {item.prio && <Badge label="⚡ Prio" color={colors.pink} />}
+            {item.photo && <Badge label={checked ? '📷 Gesendet' : '📷 Foto senden'} color={colors.violet} />}
+            {optional && !checked && <Badge label="Optional heute" color={colors.border} />}
+          </View>
+        )}
       </View>
     </PressableScale>
+  );
+}
+
+function Badge({ label, color }: { label: string; color: string }) {
+  return (
+    <View style={{ backgroundColor: color, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 }}>
+      <Text style={{ color: colors.text, fontSize: 11, fontWeight: '900', letterSpacing: 0.5 }}>{label}</Text>
+    </View>
   );
 }
 
@@ -171,8 +266,9 @@ function EditList({ items, color, onChange }: { items: Item[]; color: string; on
             placeholderTextColor={colors.textDim}
             multiline
           />
+          <SmallBtn label="⚡" active={!!it.prio} activeColor={colors.pink} onPress={() => onChange(items.map((x) => (x.id === it.id ? { ...x, prio: !x.prio } : x)))} />
+          <SmallBtn label="📷" active={!!it.photo} activeColor={colors.violet} onPress={() => onChange(items.map((x) => (x.id === it.id ? { ...x, photo: !x.photo } : x)))} />
           <SmallBtn label="↑" onPress={() => move(i, -1)} />
-          <SmallBtn label="↓" onPress={() => move(i, 1)} />
           <SmallBtn
             label="✕"
             danger
@@ -200,23 +296,23 @@ function EditList({ items, color, onChange }: { items: Item[]; color: string; on
         {draft.trim() ? <SmallBtn label="OK" onPress={add} /> : null}
       </View>
       <Text style={[font.small, { color: colors.textDim, marginTop: space(3) }]}>
-        Tipp: Mit „Teilen“ schickst du die Liste an Kollegen. Sie fügen den Code in ihrer App unter Einstellungen ein.
+        ⚡ = Prio, muss auch an stressigen Tagen erledigt werden.{'\n'}📷 = Foto-Punkt: öffnet beim Abhaken die Kamera, danach kannst du das Bild z.B. in die WhatsApp-Gruppe schicken.{'\n'}↑ = nach oben schieben.{'\n\n'}Mit „Teilen“ schickst du die Liste an Kollegen. Sie fügen den Code in ihrer App unter Einstellungen ein.
       </Text>
     </View>
   );
 }
 
-function SmallBtn({ label, onPress, danger }: { label: string; onPress: () => void; danger?: boolean }) {
+function SmallBtn({ label, onPress, danger, active, activeColor }: { label: string; onPress: () => void; danger?: boolean; active?: boolean; activeColor?: string }) {
   return (
-    <PressableScale onPress={onPress} style={[styles.small, danger && { borderColor: colors.danger }]}>
+    <PressableScale onPress={onPress} style={[styles.small, danger && { borderColor: colors.danger }, active && { backgroundColor: activeColor, borderColor: activeColor }]}>
       <Text style={{ color: danger ? colors.danger : colors.text, fontWeight: '800' }}>{label}</Text>
     </PressableScale>
   );
 }
 
-function Chip({ label, onPress, active }: { label: string; onPress: () => void; active?: boolean }) {
+function Chip({ label, onPress, active, activeColor = colors.accent }: { label: string; onPress: () => void; active?: boolean; activeColor?: string }) {
   return (
-    <PressableScale onPress={onPress} style={[styles.chip, active && { backgroundColor: colors.accent, borderColor: colors.accent }]}>
+    <PressableScale onPress={onPress} style={[styles.chip, active && { backgroundColor: activeColor, borderColor: activeColor }]}>
       <Text style={[font.small, { color: active ? colors.accentText : colors.text, fontWeight: '800' }]}>{label}</Text>
     </PressableScale>
   );
@@ -225,7 +321,7 @@ function Chip({ label, onPress, active }: { label: string; onPress: () => void; 
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space(5), paddingBottom: space(3), gap: space(3) },
   back: { width: 32, height: 44, justifyContent: 'center' },
-  toolbar: { flexDirection: 'row', gap: space(2), paddingHorizontal: space(5), paddingBottom: space(2) },
+  toolbar: { flexDirection: 'row', flexWrap: 'wrap', gap: space(2), paddingHorizontal: space(5), paddingBottom: space(2) },
   chip: { paddingVertical: space(2), paddingHorizontal: space(4), borderRadius: 999, borderWidth: 1.5, borderColor: colors.border },
   row: {
     flexDirection: 'row',
@@ -248,6 +344,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     marginBottom: space(5),
   },
+  stressBanner: { flexDirection: 'row', alignItems: 'center', gap: space(3), padding: space(4), borderRadius: radius.m, borderWidth: 1.5, borderColor: colors.pink, backgroundColor: 'rgba(255,20,147,0.12)', marginBottom: space(4) },
   editRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -261,5 +358,5 @@ const styles = StyleSheet.create({
     borderColor: colors.surfaceHi,
   },
   input: { flex: 1, color: colors.text, paddingVertical: space(2) },
-  small: { width: 34, height: 34, borderRadius: 10, borderWidth: 1.5, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
+  small: { width: 32, height: 32, borderRadius: 10, borderWidth: 1.5, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
 });
