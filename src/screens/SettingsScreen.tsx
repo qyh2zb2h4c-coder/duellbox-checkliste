@@ -1,0 +1,190 @@
+import * as Clipboard from 'expo-clipboard';
+import * as Location from 'expo-location';
+import React, { useState } from 'react';
+import { Alert, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { GeofenceResult, startGeofence, stopGeofence } from '../background';
+import { Button, SectionLabel } from '../components/ui';
+import { newId, parseCode, setItems, useStore } from '../store';
+import { colors, font, radius, space } from '../theme';
+
+const MESSAGES: Record<Exclude<GeofenceResult, 'ok'>, string> = {
+  'no-location': 'Bitte zuerst den Arbeitsort festlegen.',
+  'no-foreground': 'Ohne Standortzugriff geht es nicht. Bitte in den Einstellungen erlauben.',
+  'no-background': 'Bitte den Standortzugriff auf „Immer“ stellen, sonst klappt die Erinnerung im Hintergrund nicht.',
+  'no-notifications': 'Bitte Mitteilungen für die App erlauben.',
+};
+
+export function SettingsScreen({ onBack }: { onBack: () => void }) {
+  const { state, update } = useStore();
+  const insets = useSafeAreaInsets();
+  const st = state.settings;
+  const [address, setAddress] = useState(st.address);
+  const [busy, setBusy] = useState(false);
+  const [code, setCode] = useState('');
+
+  const setSettings = (patch: Partial<typeof st>) => update((s) => ({ ...s, settings: { ...s.settings, ...patch } }));
+
+  const restartIfOn = async (lat: number, lon: number) => {
+    if (!st.geofenceEnabled) return;
+    await startGeofence({ ...state, settings: { ...st, latitude: lat, longitude: lon } });
+  };
+
+  const findAddress = async () => {
+    setBusy(true);
+    try {
+      const fg = await Location.requestForegroundPermissionsAsync();
+      if (!fg.granted) throw new Error('Standortzugriff fehlt');
+      const res = await Location.geocodeAsync(address);
+      if (!res.length) throw new Error('Adresse nicht gefunden');
+      setSettings({ address, latitude: res[0].latitude, longitude: res[0].longitude });
+      await restartIfOn(res[0].latitude, res[0].longitude);
+      Alert.alert('Arbeitsort gespeichert', address);
+    } catch (e: any) {
+      Alert.alert('Hat nicht geklappt', e?.message ?? String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const useHere = async () => {
+    setBusy(true);
+    try {
+      const fg = await Location.requestForegroundPermissionsAsync();
+      if (!fg.granted) throw new Error('Standortzugriff fehlt');
+      const p = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+      setSettings({ latitude: p.coords.latitude, longitude: p.coords.longitude, address: 'Aktueller Standort' });
+      setAddress('Aktueller Standort');
+      await restartIfOn(p.coords.latitude, p.coords.longitude);
+      Alert.alert('Arbeitsort gespeichert', 'Dein aktueller Standort ist jetzt der Arbeitsort.');
+    } catch (e: any) {
+      Alert.alert('Hat nicht geklappt', e?.message ?? String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggleGeofence = async (on: boolean) => {
+    if (!on) {
+      await stopGeofence();
+      setSettings({ geofenceEnabled: false });
+      return;
+    }
+    const r = await startGeofence(state);
+    if (r === 'ok') setSettings({ geofenceEnabled: true });
+    else
+      Alert.alert('Standort-Erinnerung', MESSAGES[r], [
+        { text: 'OK' },
+        ...(r === 'no-location' ? [] : [{ text: 'Einstellungen', onPress: () => Linking.openSettings() }]),
+      ]);
+  };
+
+  const importCode = async (text: string) => {
+    const data = parseCode(text);
+    if (!data) {
+      Alert.alert('Kein gültiger Code', 'Kopiere die komplette Nachricht mit „DBX1:“ und versuch es nochmal.');
+      return;
+    }
+    const title = state.lists[data.id].title;
+    Alert.alert(`Liste „${title}“ übernehmen?`, `${data.items.length} Punkte. Deine bisherige Liste wird ersetzt.`, [
+      { text: 'Abbrechen', style: 'cancel' },
+      {
+        text: 'Übernehmen',
+        onPress: () => {
+          update((s) => setItems(s, data.id, data.items.map((t) => ({ id: newId(), text: t }))));
+          setCode('');
+          Alert.alert('Fertig', `Die Liste „${title}“ ist jetzt da.`);
+        },
+      },
+    ]);
+  };
+
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.bg }}>
+      <View style={[styles.header, { paddingTop: insets.top + space(2) }]}>
+        <Pressable onPress={onBack} hitSlop={16} style={{ width: 32, height: 44, justifyContent: 'center' }}>
+          <Text style={{ color: colors.text, fontSize: 28, fontWeight: '300' }}>‹</Text>
+        </Pressable>
+        <Text style={[font.display, { color: colors.text, fontSize: 30 }]}>Einstellungen</Text>
+      </View>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: space(5), paddingBottom: insets.bottom + 80 }} keyboardShouldPersistTaps="handled">
+        <SectionLabel>Arbeitsort</SectionLabel>
+        <View style={styles.card}>
+          <TextInput value={address} onChangeText={setAddress} style={[font.body, styles.input]} placeholder="Adresse" placeholderTextColor={colors.textDim} />
+          <Text style={[font.small, { color: st.latitude != null ? colors.success : colors.textDim, marginTop: space(2) }]}>
+            {st.latitude != null ? `✓ Gespeichert (${st.latitude.toFixed(4)}, ${st.longitude?.toFixed(4)})` : 'Noch nicht festgelegt'}
+          </Text>
+          <View style={{ flexDirection: 'row', gap: space(2), marginTop: space(3) }}>
+            <Button title={busy ? '…' : 'Adresse suchen'} onPress={findAddress} style={{ flex: 1 }} />
+            <Button title="Ich bin hier" variant="ghost" onPress={useHere} style={{ flex: 1 }} />
+          </View>
+        </View>
+
+        <SectionLabel>Erinnerungen</SectionLabel>
+        <View style={styles.card}>
+          <View style={styles.rowBetween}>
+            <View style={{ flex: 1, paddingRight: space(3) }}>
+              <Text style={[font.body, { color: colors.text }]}>Standort-Erinnerung</Text>
+              <Text style={[font.small, { color: colors.textDim }]}>Meldung beim Ankommen (Aufsperren) und beim Gehen (Zusperren)</Text>
+            </View>
+            <Switch value={st.geofenceEnabled} onValueChange={toggleGeofence} trackColor={{ true: colors.accent, false: colors.border }} thumbColor="#fff" />
+          </View>
+          <View style={[styles.rowBetween, { marginTop: space(4) }]}>
+            <Text style={[font.body, { color: colors.text, flex: 1 }]}>Vor Schichtbeginn erinnern</Text>
+            {[15, 30, 60].map((m) => (
+              <Pressable key={m} onPress={() => setSettings({ remindBeforeMinutes: m })} style={[styles.pill, st.remindBeforeMinutes === m && { backgroundColor: colors.accent }]}>
+                <Text style={{ color: st.remindBeforeMinutes === m ? colors.accentText : colors.text, fontWeight: '800' }}>{m}′</Text>
+              </Pressable>
+            ))}
+          </View>
+          <View style={[styles.rowBetween, { marginTop: space(4) }]}>
+            <Text style={[font.body, { color: colors.text, flex: 1 }]}>Radius um den Arbeitsort</Text>
+            {[100, 150, 300].map((m) => (
+              <Pressable
+                key={m}
+                onPress={async () => {
+                  setSettings({ radius: m });
+                  if (st.geofenceEnabled) await startGeofence({ ...state, settings: { ...st, radius: m } });
+                }}
+                style={[styles.pill, st.radius === m && { backgroundColor: colors.accent }]}
+              >
+                <Text style={{ color: st.radius === m ? colors.accentText : colors.text, fontWeight: '800' }}>{m} m</Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+
+        <SectionLabel>Liste von Kollegen importieren</SectionLabel>
+        <View style={styles.card}>
+          <TextInput
+            value={code}
+            onChangeText={setCode}
+            placeholder="Nachricht mit DBX1:… hier einfügen"
+            placeholderTextColor={colors.textDim}
+            style={[font.small, styles.input, { minHeight: 70 }]}
+            multiline
+          />
+          <View style={{ flexDirection: 'row', gap: space(2), marginTop: space(3) }}>
+            <Button title="Aus Zwischenablage" variant="ghost" onPress={async () => importCode(await Clipboard.getStringAsync())} style={{ flex: 1 }} />
+            <Button title="Importieren" onPress={() => importCode(code)} style={{ flex: 1 }} />
+          </View>
+        </View>
+
+        <SectionLabel>Clocki</SectionLabel>
+        <View style={styles.card}>
+          <TextInput value={st.clockiUrl} onChangeText={(t) => setSettings({ clockiUrl: t })} autoCapitalize="none" keyboardType="url" style={[font.small, styles.input]} />
+        </View>
+
+        <Text style={[font.small, { color: colors.textDim, marginTop: space(8), textAlign: 'center' }]}>Duellbox Checkliste · Version 1.0</Text>
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space(5), paddingBottom: space(2), gap: space(3) },
+  card: { backgroundColor: colors.surface, borderRadius: radius.l, padding: space(4) },
+  input: { color: colors.text, backgroundColor: colors.surfaceHi, borderRadius: radius.s, paddingHorizontal: space(3), paddingVertical: space(3) },
+  rowBetween: { flexDirection: 'row', alignItems: 'center', gap: space(2) },
+  pill: { paddingHorizontal: space(3), paddingVertical: space(2), borderRadius: 999, backgroundColor: colors.surfaceHi },
+});
