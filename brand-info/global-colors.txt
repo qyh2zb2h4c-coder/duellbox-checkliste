@@ -1,0 +1,7 @@
+brand-info/all.css:--e-global-color-23e1c4d:#000000
+brand-info/all.css:--e-global-color-9124ffc:#1F1F1F
+brand-info/all.css:--e-global-color-accent:#7122FA
+brand-info/all.css:--e-global-color-b80886c:#4B4B4B
+brand-info/all.css:--e-global-color-primary:#7122FA
+brand-info/all.css:--e-global-color-secondary:#FF1493
+brand-info/all.css:--e-global-color-text:#FFFFFF
