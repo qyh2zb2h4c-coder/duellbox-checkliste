@@ -1,0 +1,44 @@
+name: Duellbox Branding holen
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  brand:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Logos und Farben laden
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p assets/brand brand-info
+          UA="Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)"
+          for u in \
+            https://duellbox.com/files/media/2024/08/Duellbox-Wortmarke-White.svg \
+            https://duellbox.com/files/media/2024/08/Wortmarke-White.png \
+            https://duellbox.com/files/media/2024/09/Signet-White.png \
+            https://duellbox.com/files/media/2024/08/Signet-Black.png; do
+            curl -fsSL -A "$UA" "$u" -o "assets/brand/$(basename "$u")" || echo "fehlt: $u"
+          done
+          curl -fsSL -A "$UA" https://duellbox.com/nuernberg/ -o brand-info/nuernberg.html
+          grep -oE 'https://duellbox.com/[^"'"'"' )]+\.css[^"'"'"' )]*' brand-info/nuernberg.html | sort -u > brand-info/css-urls.txt || true
+          : > brand-info/all.css
+          while read -r c; do curl -fsSL -A "$UA" "$c" >> brand-info/all.css || true; done < brand-info/css-urls.txt
+          grep -oiE '#[0-9a-f]{6}\b|#[0-9a-f]{3}\b|rgba?\([0-9 ,.]+\)' brand-info/all.css brand-info/nuernberg.html -h | tr 'A-F' 'a-f' | sort | uniq -c | sort -rn | head -40 > brand-info/colors.txt
+          grep -oE -- '--e-global-color-[a-z0-9]+: *[^;]+' brand-info/all.css brand-info/nuernberg.html -h | sort -u > brand-info/global-colors.txt || true
+          grep -oE -- '--e-global-typography-[a-z0-9]+-font-family: *[^;]+' brand-info/all.css brand-info/nuernberg.html -h | sort -u > brand-info/fonts.txt || true
+          grep -oE 'https://duellbox.com/files/media/[^"'"'"' )]+\.(png|jpg|jpeg|webp|svg)' brand-info/nuernberg.html | sort -u > brand-info/images.txt || true
+          rm brand-info/all.css brand-info/nuernberg.html
+          ls -la assets/brand brand-info
+          cat brand-info/*.txt
+      - name: Committen
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add assets/brand brand-info
+          git commit -m "Duellbox-Branding geladen" || echo "nichts neu"
+          git push
