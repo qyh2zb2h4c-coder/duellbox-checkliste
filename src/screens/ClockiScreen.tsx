@@ -77,11 +77,11 @@ export function ClockiScreen({ onBack }: { onBack: () => void }) {
         </Pressable>
         <Text style={[font.title, { color: colors.text, flex: 1 }]}>Clocki</Text>
         <Pressable onPress={share} style={styles.share}>
-          <Text style={[font.small, { color: colors.text, fontWeight: '900' }]}>Protokoll teilen ({count})</Text>
+          <Text style={[font.small, { color: colors.text, fontWeight: '900' }]}>Protokoll ({count})</Text>
         </Pressable>
       </View>
       <Text style={[font.small, { color: colors.textDim, paddingHorizontal: space(5), paddingBottom: space(2) }]}>
-        Einloggen, den Reiter „Schichten“ öffnen und eine Woche weiter blättern. Danach „Protokoll teilen“ antippen und an Claude schicken.
+        Einmal einloggen, dann übernimmt die App deine Schichten automatisch. Dein Login bleibt nur in Clocki auf diesem Handy.
       </Text>
       <WebView
         source={{ uri: state.settings.clockiUrl }}

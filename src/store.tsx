@@ -5,7 +5,7 @@ export type ListId = 'open' | 'close';
 // prio: muss auch im Stress-Modus erledigt werden. photo: Punkt öffnet Kamera und teilt das Foto (z.B. WhatsApp-Gruppe).
 export type Item = { id: string; text: string; prio?: boolean; photo?: boolean };
 export type Checklist = { id: ListId; title: string; items: Item[] };
-export type Shift = { id: string; start: number; end: number; notificationIds: string[] };
+export type Shift = { id: string; start: number; end: number; notificationIds: string[]; clockiId?: string };
 export type Settings = {
   address: string;
   latitude: number | null;
@@ -28,6 +28,7 @@ export type AppState = {
   lastGeofenceNotice: Record<string, number>;
   // Stress-Modus gilt nur für den jeweiligen Tag
   stress: { date: string; on: boolean };
+  clockiSync: { at: number; status: 'ok' | 'nologin' | 'error' | null; count: number };
 };
 
 const KEY = 'duellbox-checkliste/v1';
@@ -60,6 +61,7 @@ export const defaultState = (): AppState => ({
   },
   lastGeofenceNotice: {},
   stress: { date: '', on: false },
+  clockiSync: { at: 0, status: null, count: 0 },
 });
 
 export async function loadState(): Promise<AppState> {
@@ -76,6 +78,7 @@ export async function loadState(): Promise<AppState> {
       settings: { ...base.settings, ...(parsed.settings ?? {}) },
       lastGeofenceNotice: parsed.lastGeofenceNotice ?? {},
       stress: parsed.stress ?? base.stress,
+      clockiSync: parsed.clockiSync ?? base.clockiSync,
     };
   } catch {
     return defaultState();

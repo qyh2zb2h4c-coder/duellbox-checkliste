@@ -243,7 +243,7 @@ export function SettingsScreen({ onBack }: { onBack: () => void }) {
           <TextInput value={st.clockiUrl} onChangeText={(t) => setSettings({ clockiUrl: t })} autoCapitalize="none" keyboardType="url" style={[font.small, styles.input]} />
         </View>
 
-        <Text style={[font.small, { color: colors.textDim, marginTop: space(8), textAlign: 'center' }]}>Duellbox Checkliste · Version 1.1</Text>
+        <Text style={[font.small, { color: colors.textDim, marginTop: space(8), textAlign: 'center' }]}>Duellbox Checkliste · Version 1.2</Text>
       </ScrollView>
     </View>
   );

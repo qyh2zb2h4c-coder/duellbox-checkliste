@@ -91,7 +91,7 @@ export function ShiftsScreen({ onBack }: { onBack: () => void }) {
         {upcoming.length === 0 && <Text style={[font.body, { color: colors.textDim }]}>Noch keine Schichten eingetragen.</Text>}
         {upcoming.map((s) => (
           <Animated.View key={s.id} layout={LinearTransition.springify()} entering={FadeInDown.springify()} exiting={FadeOut}>
-            <PressableScale onLongPress={() => remove(s)} onPress={() => remove(s)} style={styles.shift}>
+            <PressableScale onPress={() => !s.clockiId && remove(s)} style={[styles.shift, s.clockiId && { borderWidth: 1.5, borderColor: colors.violet }]}>
               <View style={styles.shiftDate}>
                 <Text style={[font.label, { color: colors.pink, fontSize: 11 }]}>{new Date(s.start).toLocaleDateString('de-DE', { weekday: 'short' })}</Text>
                 <Text style={{ color: colors.text, fontSize: 22, fontWeight: '900' }}>{new Date(s.start).getDate()}</Text>
@@ -100,7 +100,7 @@ export function ShiftsScreen({ onBack }: { onBack: () => void }) {
                 <Text style={[font.title, { color: colors.text, fontSize: 19 }]}>
                   {timeFmt(s.start)} – {timeFmt(s.end)}
                 </Text>
-                <Text style={[font.small, { color: colors.textDim }]}>{dateFmt(s.start)} · Tippen zum Löschen</Text>
+                <Text style={[font.small, { color: colors.textDim }]}>{dateFmt(s.start)} · {s.clockiId ? 'aus Clocki' : 'Tippen zum Löschen'}</Text>
               </View>
             </PressableScale>
           </Animated.View>

@@ -2,10 +2,11 @@ import * as Notifications from 'expo-notifications';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect, useState } from 'react';
-import { BackHandler, View } from 'react-native';
+import { AppState, BackHandler, View } from 'react-native';
 import Animated, { SlideInRight, SlideOutRight, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ensureNotificationPermission } from './src/background';
+import { ClockiSync } from './src/components/ClockiSync';
 import { Splash } from './src/components/Splash';
 import { ChecklistScreen } from './src/screens/ChecklistScreen';
 import { ClockiScreen } from './src/screens/ClockiScreen';
@@ -20,8 +21,25 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 function Root() {
   const { ready } = useStore();
   const [route, setRoute] = useState<Route>({ name: 'home' });
-  const back = () => setRoute({ name: 'home' });
+  const [syncNonce, setSyncNonce] = useState(1);
+  const back = () => {
+    // nach einem Besuch in Clocki (z.B. Login) gleich neu abgleichen
+    if (route.name === 'clocki') setSyncNonce((n) => n + 1);
+    setRoute({ name: 'home' });
+  };
   const [splash, setSplash] = useState(true);
+
+  // beim Zurückkehren in die App höchstens alle 30 Minuten neu abgleichen
+  useEffect(() => {
+    let last = Date.now();
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st === 'active' && Date.now() - last > 30 * 60_000) {
+        last = Date.now();
+        setSyncNonce((n) => n + 1);
+      }
+    });
+    return () => sub.remove();
+  }, []);
   const appScale = useSharedValue(1.12);
   const appStyle = useAnimatedStyle(() => ({ transform: [{ scale: appScale.value }] }));
 
@@ -69,6 +87,7 @@ function Root() {
           {route.name === 'clocki' && <ClockiScreen onBack={back} />}
         </Animated.View>
       )}
+      {!splash && <ClockiSync nonce={syncNonce} />}
       {splash && (
         <Splash
           onZoomStart={() => {

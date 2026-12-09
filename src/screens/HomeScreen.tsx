@@ -69,6 +69,15 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
             ) : (
               <Text style={[font.title, { color: colors.accentText, marginTop: space(1) }]}>Tippe hier, um Schichten einzutragen</Text>
             )}
+            <Text style={[font.small, { color: colors.accentText, opacity: 0.8, marginTop: space(2) }]}>
+              {state.clockiSync.status === 'ok'
+                ? `⏱️ Aus Clocki · ${new Date(state.clockiSync.at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr`
+                : state.clockiSync.status === 'nologin'
+                  ? '⏱️ Für automatische Schichten einmal in Clocki einloggen'
+                  : state.clockiSync.status === 'error'
+                    ? '⏱️ Clocki gerade nicht erreichbar'
+                    : '⏱️ Clocki wird abgeglichen …'}
+            </Text>
           </LinearGradient>
         </PressableScale>
       </Animated.View>
