@@ -3,7 +3,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect, useState } from 'react';
 import { AppState, BackHandler, View } from 'react-native';
-import Animated, { SlideInRight, SlideOutRight, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import Animated, { Easing, SlideInRight, SlideOutRight, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ensureNotificationPermission } from './src/background';
 import { ClockiSync } from './src/components/ClockiSync';
@@ -77,7 +77,7 @@ function Root() {
       {route.name !== 'home' && (
         <Animated.View
           key={route.name + ('id' in route ? route.id : '')}
-          entering={SlideInRight.springify().damping(20).stiffness(180)}
+          entering={SlideInRight.duration(240)}
           exiting={SlideOutRight.duration(220)}
           style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
         >
@@ -91,7 +91,7 @@ function Root() {
       {splash && (
         <Splash
           onZoomStart={() => {
-            appScale.value = withSpring(1, { damping: 18, stiffness: 120 });
+            appScale.value = withTiming(1, { duration: 450, easing: Easing.out(Easing.cubic) });
           }}
           onDone={() => setSplash(false)}
         />

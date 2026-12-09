@@ -40,21 +40,21 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
     <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingTop: insets.top + space(4), paddingHorizontal: space(5), paddingBottom: insets.bottom + (state.settings.mascotIdle ? 160 : space(10)) }}>
-      <Animated.View entering={FadeInDown.springify()} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+      <Animated.View entering={FadeInDown.duration(240)} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
         <Logo height={30} />
         <PressableScale onPress={() => go({ name: 'settings' })} style={styles.iconBtn}>
           <Text style={{ color: colors.text, fontSize: 20 }}>⚙︎</Text>
         </PressableScale>
       </Animated.View>
 
-      <Animated.Text entering={FadeInDown.delay(60).springify()} style={[font.display, { color: colors.text, marginTop: space(8) }]}>
+      <Animated.Text entering={FadeInDown.delay(60).duration(240)} style={[font.display, { color: colors.text, marginTop: space(8) }]}>
         {greeting()}!
       </Animated.Text>
-      <Animated.Text entering={FadeInDown.delay(100).springify()} style={[font.body, { color: colors.textDim, marginTop: space(1) }]}>
+      <Animated.Text entering={FadeInDown.delay(100).duration(240)} style={[font.body, { color: colors.textDim, marginTop: space(1) }]}>
         Duellbox Nürnberg · {new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })}
       </Animated.Text>
 
-      <Animated.View entering={FadeInDown.delay(140).springify()}>
+      <Animated.View entering={FadeInDown.delay(140).duration(240)}>
         <PressableScale onPress={() => go({ name: 'shifts' })} style={{ marginTop: space(6) }}>
           <LinearGradient colors={gradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.shiftCard}>
             {current && <LiveDot />}
@@ -86,14 +86,14 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
       <SectionLabel>Checklisten</SectionLabel>
       <View style={{ flexDirection: 'row', gap: space(3) }}>
         {(['open', 'close'] as ListId[]).map((id, i) => (
-          <Animated.View key={id} style={{ flex: 1 }} entering={FadeInDown.delay(200 + i * 70).springify()}>
+          <Animated.View key={id} style={{ flex: 1 }} entering={FadeInDown.delay(200 + i * 70).duration(240)}>
             <ListCard id={id} onPress={() => go({ name: 'list', id })} />
           </Animated.View>
         ))}
       </View>
 
       <SectionLabel>Zeiterfassung</SectionLabel>
-      <Animated.View entering={FadeInDown.delay(340).springify()}>
+      <Animated.View entering={FadeInDown.delay(340).duration(240)}>
         <PressableScale onPress={() => go({ name: 'clocki' })} style={styles.clocki}>
           <View style={styles.clockiIcon}>
             <Text style={{ fontSize: 22 }}>⏱️</Text>
@@ -107,7 +107,7 @@ export function HomeScreen({ go }: { go: (r: Route) => void }) {
       </Animated.View>
 
       {!state.settings.geofenceEnabled && (
-        <Animated.View entering={FadeInDown.delay(400).springify()}>
+        <Animated.View entering={FadeInDown.delay(400).duration(240)}>
           <PressableScale onPress={() => go({ name: 'settings' })} style={[styles.clocki, { marginTop: space(3), borderStyle: 'dashed', borderColor: colors.border }]}>
             <View style={styles.clockiIcon}>
               <Text style={{ fontSize: 22 }}>📍</Text>

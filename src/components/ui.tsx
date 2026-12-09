@@ -33,8 +33,8 @@ export function PressableScale({
   return (
     <AnimatedPressable
       {...rest}
-      onPressIn={() => (s.value = withSpring(0.96, { damping: 15, stiffness: 400 }))}
-      onPressOut={() => (s.value = withSpring(1, { damping: 12, stiffness: 300 }))}
+      onPressIn={() => (s.value = withTiming(0.97, { duration: 90 }))}
+      onPressOut={() => (s.value = withTiming(1, { duration: 140 }))}
       onPress={(e) => {
         if (haptic) Haptics.selectionAsync();
         onPress?.(e);
@@ -81,7 +81,7 @@ export function CheckCircle({ checked, color, size = 30 }: { checked: boolean; c
   const pop = useSharedValue(1);
   useEffect(() => {
     p.value = withTiming(checked ? 1 : 0, { duration: checked ? 380 : 220, easing: Easing.out(Easing.cubic) });
-    if (checked) pop.value = withSequence(withTiming(1.25, { duration: 120 }), withSpring(1, { damping: 8, stiffness: 260 }));
+    if (checked) pop.value = withSequence(withTiming(1.12, { duration: 120 }), withTiming(1, { duration: 160 }));
   }, [checked]);
 
   const fill = useAnimatedStyle(() => ({
@@ -132,7 +132,7 @@ export function ProgressRing({
   const c = 2 * Math.PI * r;
   const v = useSharedValue(0);
   useEffect(() => {
-    v.value = withSpring(progress, { damping: 18, stiffness: 90 });
+    v.value = withTiming(progress, { duration: 450, easing: Easing.out(Easing.cubic) });
   }, [progress]);
   const props = useAnimatedProps(() => ({ strokeDashoffset: c * (1 - Math.min(1, Math.max(0, v.value))) }));
   return (

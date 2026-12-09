@@ -1,13 +1,16 @@
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
+import { LinearGradient } from 'expo-linear-gradient';
 import * as Sharing from 'expo-sharing';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import Animated, {
+  Easing,
   FadeIn,
   FadeInDown,
   FadeOut,
   LinearTransition,
+  SlideInRight,
   ZoomIn,
   useAnimatedStyle,
   useSharedValue,
@@ -18,7 +21,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CheckCircle, Confetti, PressableScale, ProgressRing } from '../components/ui';
 import { Item, ListId, doneToday, exportCode, markDone, newId, progressOf, resetList, setItems, setStress, stressToday, toggleItem, useStore } from '../store';
-import { colors, font, radius, space } from '../theme';
+import { colors, font, gradient, radius, space } from '../theme';
 
 export function ChecklistScreen({ listId, onBack }: { listId: ListId; onBack: () => void }) {
   const { state, update } = useStore();
@@ -125,7 +128,7 @@ export function ChecklistScreen({ listId, onBack }: { listId: ListId; onBack: ()
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={{ padding: space(5), paddingBottom: insets.bottom + 120 }} keyboardShouldPersistTaps="handled">
           {complete && !editing && (
-            <Animated.View entering={ZoomIn.springify().damping(12)} exiting={FadeOut} style={[styles.doneBanner, { borderColor: color }]}>
+            <Animated.View entering={ZoomIn.duration(240)} exiting={FadeOut} style={[styles.doneBanner, { borderColor: color }]}>
               <Text style={{ fontSize: 34 }}>🏆</Text>
               <View style={{ flex: 1 }}>
                 <Text style={[font.title, { color: colors.text }]}>Alles erledigt!</Text>
@@ -135,7 +138,7 @@ export function ChecklistScreen({ listId, onBack }: { listId: ListId; onBack: ()
           )}
 
           {stress && !editing && total > 0 && (
-            <Animated.View entering={FadeInDown.springify()} exiting={FadeOut} style={styles.stressBanner}>
+            <Animated.View entering={FadeInDown.duration(240)} exiting={FadeOut} style={styles.stressBanner}>
               <Text style={{ fontSize: 24 }}>🔥</Text>
               <Text style={[font.small, { color: colors.text, flex: 1 }]}>
                 Stressiger Tag: Nur die {prioCount} Prio-Punkte sind Pflicht. Der Rest ist heute optional.
@@ -152,7 +155,7 @@ export function ChecklistScreen({ listId, onBack }: { listId: ListId; onBack: ()
             </Animated.View>
           ) : (
             ordered.map((item, idx) => (
-              <Animated.View key={item.id} layout={LinearTransition.springify().damping(16)} entering={FadeInDown.delay(idx * 40).springify()}>
+              <Animated.View key={item.id} layout={LinearTransition.duration(240)} entering={SlideInRight.delay(idx * 35).duration(320).easing(Easing.out(Easing.cubic))}>
                 <Row
                   item={item}
                   checked={done.includes(item.id)}
@@ -176,10 +179,10 @@ export function ChecklistScreen({ listId, onBack }: { listId: ListId; onBack: ()
             ))
           )}
           {!editing && extras.length > 0 && (
-            <Animated.View layout={LinearTransition.springify().damping(16)}>
+            <Animated.View layout={LinearTransition.duration(240)}>
               <Text style={[font.label, { color: colors.textDim, marginTop: space(6), marginBottom: space(2) }]}>Bei Bedarf</Text>
               {extras.map((item) => (
-                <Animated.View key={item.id} layout={LinearTransition.springify().damping(16)}>
+                <Animated.View key={item.id} layout={LinearTransition.duration(240)}>
                   <Row
                     item={item}
                     checked={done.includes(item.id)}
@@ -224,23 +227,38 @@ function Row({
 }) {
   const strike = useSharedValue(checked ? 1 : 0);
   const flash = useSharedValue(0);
+  const sweep = useSharedValue(0);
+  const [rowW, setRowW] = useState(0);
   const [w, setW] = useState(0);
   useEffect(() => {
     strike.value = withTiming(checked ? 1 : 0, { duration: checked ? 320 : 200 });
-    if (checked) flash.value = withSequence(withTiming(1, { duration: 90 }), withTiming(0, { duration: 500 }));
+    if (checked) {
+      flash.value = withSequence(withTiming(1, { duration: 80 }), withTiming(0, { duration: 600 }));
+      // Lichtstreifen in Duellbox-Farben rauscht einmal über die Zeile
+      sweep.value = 0;
+      sweep.value = withTiming(1, { duration: 520, easing: Easing.out(Easing.cubic) });
+    }
   }, [checked]);
   const line = useAnimatedStyle(() => ({ width: w * strike.value }));
   const txt = useAnimatedStyle(() => ({ opacity: 1 - strike.value * 0.55 }));
-  const glow = useAnimatedStyle(() => ({ opacity: flash.value * 0.22 }));
+  const glow = useAnimatedStyle(() => ({ opacity: flash.value * 0.3 }));
+  const sweepSt = useAnimatedStyle(() => ({
+    opacity: sweep.value > 0 && sweep.value < 1 ? 1 - sweep.value * 0.6 : 0,
+    transform: [{ translateX: -rowW * 0.6 + sweep.value * rowW * 1.6 }, { skewX: '-20deg' }],
+  }));
 
   return (
     <PressableScale
       onPress={onToggle}
       onLongPress={item.photo ? onLongPress : undefined}
       haptic={false}
+      onLayout={(e) => setRowW(e.nativeEvent.layout.width)}
       style={[styles.row, checked && { borderColor: colors.border, backgroundColor: colors.bg }, optional && !checked && { opacity: 0.45 }]}
     >
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: color, borderRadius: radius.m }, glow]} />
+      <Animated.View pointerEvents="none" style={[{ position: 'absolute', top: 0, bottom: 0, left: 0, width: rowW * 0.5 }, sweepSt]}>
+        <LinearGradient colors={['transparent', gradient[0], gradient[1], 'transparent']} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={StyleSheet.absoluteFill} />
+      </Animated.View>
       <CheckCircle checked={checked} color={color} />
       <View style={{ flex: 1, marginLeft: space(4), justifyContent: 'center' }}>
         <Animated.Text onLayout={(e) => setW(e.nativeEvent.layout.width)} style={[font.body, { color: colors.text, alignSelf: 'flex-start' }, txt]}>
@@ -285,7 +303,7 @@ function EditList({ items, color, onChange }: { items: Item[]; color: string; on
   return (
     <View>
       {items.map((it, i) => (
-        <Animated.View key={it.id} layout={LinearTransition.springify().damping(16)} entering={FadeInDown.springify()} exiting={FadeOut} style={styles.editRow}>
+        <Animated.View key={it.id} layout={LinearTransition.duration(240)} entering={FadeInDown.duration(240)} exiting={FadeOut} style={styles.editRow}>
           <Text style={[font.small, { color, width: 22 }]}>{i + 1}</Text>
           <TextInput
             value={it.text}

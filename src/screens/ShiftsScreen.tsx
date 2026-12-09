@@ -90,7 +90,7 @@ export function ShiftsScreen({ onBack }: { onBack: () => void }) {
         <SectionLabel>Geplant</SectionLabel>
         {upcoming.length === 0 && <Text style={[font.body, { color: colors.textDim }]}>Noch keine Schichten eingetragen.</Text>}
         {upcoming.map((s) => (
-          <Animated.View key={s.id} layout={LinearTransition.springify()} entering={FadeInDown.springify()} exiting={FadeOut}>
+          <Animated.View key={s.id} layout={LinearTransition.duration(240)} entering={FadeInDown.duration(240)} exiting={FadeOut}>
             <PressableScale onPress={() => !s.clockiId && remove(s)} style={[styles.shift, s.clockiId && { borderWidth: 1.5, borderColor: colors.violet }]}>
               <View style={styles.shiftDate}>
                 <Text style={[font.label, { color: colors.pink, fontSize: 11 }]}>{new Date(s.start).toLocaleDateString('de-DE', { weekday: 'short' })}</Text>
